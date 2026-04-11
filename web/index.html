@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>JSON Compression Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/compress-json@3/bundle.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      padding: 30px;
+      background: #f8f9fa;
+    }
+
+    .container {
+      max-width: 800px;
+      margin: auto;
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    }
+
+    .metrics {
+      display: flex;
+      gap: 20px;
+      margin-bottom: 20px;
+      border-bottom: 2px solid #eee;
+      padding-bottom: 20px;
+    }
+
+    .metric-card {
+      flex: 1;
+      text-align: center;
+    }
+
+    .metric-value {
+      font-size: 1.5rem;
+      font-weight: bold;
+      color: #2c3e50;
+    }
+
+    .metric-label {
+      font-size: 0.8rem;
+      color: #7f8c8d;
+      text-transform: uppercase;
+    }
+
+    pre {
+      background: #2d2d2d;
+      color: #61dafb;
+      padding: 20px;
+      border-radius: 8px;
+      overflow-x: auto;
+      max-height: 400px;
+    }
+
+    button {
+      background: #007bff;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 5px;
+      cursor: pointer;
+      margin-bottom: 20px;
+    }
+
+    button:hover {
+      background: #0056b3;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+    <h2>Compress-JSON 展開デモ</h2>
+
+    <p>
+      <a href="https://github.com/toge/yase-json" target="_blank">yase-json</a>というC++で実装されたJSON圧縮ライブラリのデモアプリです。<br>
+      3種類のAPIエンドポイントからJSONデータを取得し、ブラウザ側で展開して表示します。<br>
+      このデモを通してyase-jsonの圧縮が、compress-jsonやJSONCrushといったJavaScriptベースの圧縮方式と互換性があることが確認できます。
+    </p>
+
+    <button onclick="load_raw()">無圧縮JSON</button>
+    <button onclick="load_compressed()">compress-json方式で圧縮したJSON</button>
+    <button onclick="load_compressed_crushed()">compress-json + JSONCrush方式で圧縮したJSON</button>
+
+    <div class="metrics">
+      <div class="metric-card">
+        <div id="recv-size" class="metric-value">0</div>
+        <div class="metric-label">受信サイズ (bytes)</div>
+      </div>
+      <div class="metric-card">
+        <div id="decomp-size" class="metric-value">0</div>
+        <div class="metric-label">展開後サイズ (bytes)</div>
+      </div>
+      <div class="metric-card">
+        <div id="ratio" class="metric-value">0%</div>
+        <div class="metric-label">圧縮率</div>
+      </div>
+    </div>
+
+    <h3>展開されたデータ</h3>
+    <pre id="output">ボタンを押すと表示されます</pre>
+  </div>
+
+  <script type="module">
+    import JSONCrush from 'https://cdn.jsdelivr.net/npm/jsoncrush@1.1.8/JSONCrush.min.js';
+
+    const { compressJSON } = globalThis;
+
+    globalThis.load_raw = async function load_raw() {
+      try {
+        const response = await fetch('http://localhost:8081/api/data');
+        const rawText = await response.text();
+
+        // 受信サイズ計測
+        const recvBytes = new TextEncoder().encode(rawText).length;
+        document.getElementById('recv-size').textContent = recvBytes.toLocaleString();
+
+        const originalObj = JSON.parse(rawText);
+
+        const decompressedStr = JSON.stringify(originalObj, null, 2);
+        const decompBytes = decompressedStr.length;
+
+        // 表示更新
+        document.getElementById('decomp-size').textContent = decompBytes.toLocaleString();
+        const ratio = ((recvBytes / decompBytes) * 100).toFixed(1);
+        document.getElementById('ratio').textContent = ratio + '%';
+        document.getElementById('output').textContent = decompressedStr;
+
+      } catch (err) {
+        document.getElementById('output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.load_compressed = async function load_compressed() {
+      try {
+        const response = await fetch('http://localhost:8081/api/data_compressed');
+        const rawText = await response.text();
+
+        // 受信サイズ計測
+        const recvBytes = new TextEncoder().encode(rawText).length;
+        document.getElementById('recv-size').textContent = recvBytes.toLocaleString();
+
+        // compress-json用に一度objectに変換する
+        const originalObj = JSON.parse(rawText);
+        const decompressed = compressJSON.decompress(originalObj);
+
+        const decompressedStr = JSON.stringify(decompressed, null, 2);
+        const decompBytes = new TextEncoder().encode(decompressedStr).length;
+
+        // 表示更新
+        document.getElementById('decomp-size').textContent = decompBytes.toLocaleString();
+        const ratio = ((recvBytes / decompBytes) * 100).toFixed(1);
+        document.getElementById('ratio').textContent = ratio + '%';
+
+        document.getElementById('output').textContent = decompressedStr;
+
+      } catch (err) {
+        document.getElementById('output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.load_compressed_crushed = async function load_compressed_crushed() {
+      try {
+        const response = await fetch('http://localhost:8081/api/data_compressed_crushed');
+        const rawText = await response.text();
+
+        // 受信サイズ計測
+        const recvBytes = new TextEncoder().encode(rawText).length;
+        document.getElementById('recv-size').textContent = recvBytes.toLocaleString();
+
+        // JSONCrushで展開
+        const decrushedText = JSONCrush.uncrush(rawText);
+
+        // compress-json用に一度objectに変換する
+        const originalObj = JSON.parse(decrushedText);
+        const decompressed = compressJSON.decompress(originalObj);
+
+        const decompressedStr = JSON.stringify(decompressed, null, 2);
+        const decompBytes = new TextEncoder().encode(decompressedStr).length;
+
+        // 表示更新
+        document.getElementById('decomp-size').textContent = decompBytes.toLocaleString();
+        const ratio = ((recvBytes / decompBytes) * 100).toFixed(1);
+        document.getElementById('ratio').textContent = ratio + '%';
+
+        document.getElementById('output').textContent = decompressedStr;
+
+      } catch (err) {
+        document.getElementById('output').textContent = 'エラー: ' + err.message;
+      }
+    };
+  </script>
+
+</body>
+
+</html>

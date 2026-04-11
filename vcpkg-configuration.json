@@ -1,0 +1,17 @@
+{
+  "default-registry": {
+    "kind": "git",
+    "baseline": "bb4f525cbddd409bdc714ee3043b15ff7766af59",
+    "repository": "https://github.com/microsoft/vcpkg"
+  },
+  "registries": [
+    {
+      "kind": "git",
+      "baseline": "86820a5c7aa5f8e9f19560be89178652d35cab24",
+      "repository": "https://github.com/toge/my-vcpkg-ports",
+      "packages": [
+        "*"
+      ]
+    }
+  ]
+}

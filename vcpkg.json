@@ -1,0 +1,9 @@
+{
+  "dependencies": [
+    "crow",
+    "glaze",
+    "catch2",
+    "yase-json",
+    "quill"
+  ]
+}
