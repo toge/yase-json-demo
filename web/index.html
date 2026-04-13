@@ -83,6 +83,7 @@
 
     <button onclick="load_raw()">無圧縮JSON</button>
     <button onclick="load_compressed()">compress-json方式で圧縮したJSON</button>
+    <button onclick="load_crushed()">JSONCrush方式で圧縮したJSON</button>
     <button onclick="load_compressed_crushed()">compress-json + JSONCrush方式で圧縮したJSON</button>
 
     <div class="metrics">
@@ -148,6 +149,36 @@
         const decompressed = compressJSON.decompress(originalObj);
 
         const decompressedStr = JSON.stringify(decompressed, null, 2);
+        const decompBytes = new TextEncoder().encode(decompressedStr).length;
+
+        // 表示更新
+        document.getElementById('decomp-size').textContent = decompBytes.toLocaleString();
+        const ratio = ((recvBytes / decompBytes) * 100).toFixed(1);
+        document.getElementById('ratio').textContent = ratio + '%';
+
+        document.getElementById('output').textContent = decompressedStr;
+
+      } catch (err) {
+        document.getElementById('output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.load_crushed = async function load_crushed() {
+      try {
+        const response = await fetch('http://localhost:8081/api/data_crushed');
+        const rawText = await response.text();
+
+        // 受信サイズ計測
+        const recvBytes = new TextEncoder().encode(rawText).length;
+        document.getElementById('recv-size').textContent = recvBytes.toLocaleString();
+
+        // JSONCrushで展開
+        const decrushedText = JSONCrush.uncrush(rawText);
+
+        // compress-json用に一度objectに変換する
+        const originalObj = JSON.parse(decrushedText);
+
+        const decompressedStr = JSON.stringify(originalObj, null, 2);
         const decompBytes = new TextEncoder().encode(decompressedStr).length;
 
         // 表示更新

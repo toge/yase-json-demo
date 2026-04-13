@@ -104,6 +104,25 @@ int main() {
   /**
    * @brief 圧縮されたJSONを返すエンドポイント
    */
+  CROW_ROUTE(app, "/api/data_crushed")
+  ([] {
+    auto const raw_data = generate_random_data(100);
+
+    // 一旦標準JSON文字列にする（glazeを使用）
+    std::string json_str;
+    [[maybe_unused]] auto _ = glz::write_json(raw_data, json_str);
+    // LOG_INFO(logger, "Data sent. Raw size: {}, Compressed size: {}", json_str.size(), compressed.size());
+    auto crushed = yase_json::crush(json_str);
+
+    crow::response res(crushed);
+    res.add_header("Content-Type", "application/octet-stream");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    return res;
+  });
+
+  /**
+   * @brief 圧縮されたJSONを返すエンドポイント
+   */
   CROW_ROUTE(app, "/api/data_compressed_crushed")
   ([] {
     auto const raw_data = generate_random_data(100);
