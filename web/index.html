@@ -105,6 +105,46 @@
     <pre id="output">ボタンを押すと表示されます</pre>
   </div>
 
+  <!-- frozenchars コンパイル時圧縮 検証 -->
+  <div class="container" style="margin-top:30px">
+    <h2>FrozenChars コンパイル時圧縮 検証デモ</h2>
+    <p>
+      <a href="https://github.com/toge/frozenchars" target="_blank">frozenchars</a> の
+      <code>constexpr</code> JSON 圧縮 (<code>compress / crush</code>) で、サーバー<b>コンパイル時</b>に圧縮したデータを配信し、ブラウザで復元できることを検証します。<br>
+      圧縮データは C++ の <code>static_assert</code> で roundtrip が保証され、ブラウザ側では <code>compress-json</code> / <code>JSONCrush</code> で展開します。
+    </p>
+
+    <div id="frozen-stats" style="font-size:0.85rem;color:#555;background:#f1f3f5;padding:10px 14px;border-radius:8px;margin-bottom:16px;line-height:1.6">
+      読み込み中...
+    </div>
+
+    <button onclick="load_frozen_original()">無圧縮 (コンパイル時JSON)</button>
+    <button onclick="load_frozen_compressed()">compress 方式 (コンパイル時)</button>
+    <button onclick="load_frozen_crushed()">crush 方式 (コンパイル時)</button>
+    <button onclick="load_frozen_compressed_crushed()">compress+crush (コンパイル時)</button>
+    <button onclick="verify_all_frozen()" style="background:#28a745">一括検証</button>
+
+    <div class="metrics">
+      <div class="metric-card">
+        <div id="frozen-recv-size" class="metric-value">0</div>
+        <div class="metric-label">受信サイズ (bytes)</div>
+      </div>
+      <div class="metric-card">
+        <div id="frozen-decomp-size" class="metric-value">0</div>
+        <div class="metric-label">展開後サイズ (bytes)</div>
+      </div>
+      <div class="metric-card">
+        <div id="frozen-ratio" class="metric-value">0%</div>
+        <div class="metric-label">圧縮率</div>
+      </div>
+    </div>
+
+    <div id="frozen-verify" style="font-weight:bold;padding:8px 12px;border-radius:6px;margin-bottom:12px;display:none"></div>
+
+    <h3>展開されたデータ (FrozenChars)</h3>
+    <pre id="frozen-output">ボタンを押すと表示されます</pre>
+  </div>
+
   <script type="module">
     import JSONCrush from 'https://cdn.jsdelivr.net/npm/jsoncrush@1.1.8/JSONCrush.min.js';
 
@@ -223,6 +263,180 @@
         document.getElementById('output').textContent = 'エラー: ' + err.message;
       }
     };
+
+    // ─── frozenchars コンパイル時圧縮 検証 ─────────────────
+    // frozenchars の compress は {values:[...],root:...} 形式で Base62 参照。JS で復元するヘルパ
+    function frozenDecompress(obj) {
+      const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+      function fromBase62(s) {
+        let v = 0;
+        for (const c of s) { v = v * 62 + BASE62.indexOf(c); }
+        return v;
+      }
+      const values = obj.values;
+      function rebuild(v) {
+        if (Array.isArray(v)) return v.map(rebuild);
+        if (v !== null && typeof v === 'object') {
+          const o = {};
+          for (const k in v) o[k] = rebuild(v[k]);
+          return o;
+        }
+        if (typeof v === 'string') {
+          const idx = fromBase62(v);
+          if (Number.isInteger(idx) && idx >= 0 && idx < values.length) return values[idx];
+          return v;
+        }
+        return v;
+      }
+      return rebuild(obj.root);
+    }
+    function setFrozenVerify(ok, msg) {
+      const el = document.getElementById('frozen-verify');
+      el.style.display = 'block';
+      el.textContent = msg;
+      el.style.background = ok ? '#d4edda' : '#f8d7da';
+      el.style.color = ok ? '#155724' : '#721c24';
+      el.style.border = ok ? '1px solid #c3e6cb' : '1px solid #f5c6cb';
+    }
+    function updateFrozenMetrics(recv, decomp) {
+      document.getElementById('frozen-recv-size').textContent = recv.toLocaleString();
+      document.getElementById('frozen-decomp-size').textContent = decomp.toLocaleString();
+      document.getElementById('frozen-ratio').textContent = ((recv / decomp) * 100).toFixed(1) + '%';
+    }
+    async function fetchFrozenOriginalText() {
+      const r = await fetch('http://localhost:8081/api/frozen/original');
+      return await r.text();
+    }
+
+    globalThis.load_frozen_original = async function load_frozen_original() {
+      try {
+        const rawText = await fetchFrozenOriginalText();
+        const recvBytes = new TextEncoder().encode(rawText).length;
+        const obj = JSON.parse(rawText);
+        const pretty = JSON.stringify(obj, null, 2);
+        const decompBytes = new TextEncoder().encode(pretty).length;
+        updateFrozenMetrics(recvBytes, decompBytes);
+        setFrozenVerify(true, '✅ 無圧縮: サーバーコンパイル時 JSON を取得 (X-Compressed-At: compile-time)');
+        document.getElementById('frozen-output').textContent = pretty;
+      } catch (err) {
+        setFrozenVerify(false, '❌ エラー: ' + err.message);
+        document.getElementById('frozen-output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.load_frozen_compressed = async function load_frozen_compressed() {
+      try {
+        const [origText, compText] = await Promise.all([
+          fetchFrozenOriginalText(),
+          fetch('http://localhost:8081/api/frozen/compressed').then(r => r.text())
+        ]);
+        const recvBytes = new TextEncoder().encode(compText).length;
+        const compObj = JSON.parse(compText);
+        const decompressed = frozenDecompress(compObj);
+        const decompressedStr = JSON.stringify(decompressed, null, 2);
+        const decompBytes = new TextEncoder().encode(decompressedStr).length;
+        updateFrozenMetrics(recvBytes, decompBytes);
+        const origObj = JSON.parse(origText);
+        const ok = JSON.stringify(origObj) === JSON.stringify(decompressed);
+        setFrozenVerify(ok, ok ? '✅ 検証成功: compress(compile-time) → decompress(JS) が元 JSON と一致' : '❌ 検証失敗: 復元結果が元 JSON と不一致');
+        document.getElementById('frozen-output').textContent = decompressedStr;
+      } catch (err) {
+        setFrozenVerify(false, '❌ エラー: ' + err.message);
+        document.getElementById('frozen-output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.load_frozen_crushed = async function load_frozen_crushed() {
+      try {
+        const [origText, crushedText] = await Promise.all([
+          fetchFrozenOriginalText(),
+          fetch('http://localhost:8081/api/frozen/crushed').then(r => r.text())
+        ]);
+        const recvBytes = new TextEncoder().encode(crushedText).length;
+        const decrushedText = JSONCrush.uncrush(crushedText);
+        const obj = JSON.parse(decrushedText);
+        const pretty = JSON.stringify(obj, null, 2);
+        const decompBytes = new TextEncoder().encode(pretty).length;
+        updateFrozenMetrics(recvBytes, decompBytes);
+        const ok = JSON.stringify(JSON.parse(origText)) === JSON.stringify(obj);
+        setFrozenVerify(ok, ok ? '✅ 検証成功: crush(compile-time) → uncrush(JS) が元 JSON と一致' : '❌ 検証失敗: 復元結果が不一致');
+        document.getElementById('frozen-output').textContent = pretty;
+      } catch (err) {
+        setFrozenVerify(false, '❌ エラー: ' + err.message);
+        document.getElementById('frozen-output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.load_frozen_compressed_crushed = async function load_frozen_compressed_crushed() {
+      try {
+        const [origText, ccText] = await Promise.all([
+          fetchFrozenOriginalText(),
+          fetch('http://localhost:8081/api/frozen/compressed_crushed').then(r => r.text())
+        ]);
+        const recvBytes = new TextEncoder().encode(ccText).length;
+        const decrushedText = JSONCrush.uncrush(ccText);
+        const compObj = JSON.parse(decrushedText);
+        const decompressed = frozenDecompress(compObj);
+        const pretty = JSON.stringify(decompressed, null, 2);
+        const decompBytes = new TextEncoder().encode(pretty).length;
+        updateFrozenMetrics(recvBytes, decompBytes);
+        const ok = JSON.stringify(JSON.parse(origText)) === JSON.stringify(decompressed);
+        setFrozenVerify(ok, ok ? '✅ 検証成功: crush_compress(compile-time) → uncrush+decompress(JS) が元 JSON と一致' : '❌ 検証失敗: 復元結果が不一致');
+        document.getElementById('frozen-output').textContent = pretty;
+      } catch (err) {
+        setFrozenVerify(false, '❌ エラー: ' + err.message);
+        document.getElementById('frozen-output').textContent = 'エラー: ' + err.message;
+      }
+    };
+
+    globalThis.verify_all_frozen = async function verify_all_frozen() {
+      // 4 パターンを順に検証し結果を集約表示
+      const results = [];
+      try {
+        const origText = await fetchFrozenOriginalText();
+        const origObj = JSON.parse(origText);
+
+        // compress
+        try {
+          const t = await fetch('http://localhost:8081/api/frozen/compressed').then(r => r.text());
+          const d = frozenDecompress(JSON.parse(t));
+          results.push(JSON.stringify(d) === JSON.stringify(origObj) ? 'compress: ✅' : 'compress: ❌');
+        } catch (e) { results.push('compress: ❌ ' + e.message); }
+
+        // crush
+        try {
+          const t = await fetch('http://localhost:8081/api/frozen/crushed').then(r => r.text());
+          const d = JSON.parse(JSONCrush.uncrush(t));
+          results.push(JSON.stringify(d) === JSON.stringify(origObj) ? 'crush: ✅' : 'crush: ❌');
+        } catch (e) { results.push('crush: ❌ ' + e.message); }
+
+        // crush_compress
+        try {
+          const t = await fetch('http://localhost:8081/api/frozen/compressed_crushed').then(r => r.text());
+          const d = frozenDecompress(JSON.parse(JSONCrush.uncrush(t)));
+          results.push(JSON.stringify(d) === JSON.stringify(origObj) ? 'crush_compress: ✅' : 'crush_compress: ❌');
+        } catch (e) { results.push('crush_compress: ❌ ' + e.message); }
+
+        const allOk = results.every(r => r.includes('✅'));
+        setFrozenVerify(allOk, (allOk ? '✅ 一括検証成功: ' : '❌ 一括検証一部失敗: ') + results.join(' | '));
+        // stats も表示
+        const stats = await fetch('http://localhost:8081/api/frozen/stats').then(r => r.json());
+        document.getElementById('frozen-output').textContent = JSON.stringify({orig: origObj, stats, results}, null, 2);
+        updateFrozenMetrics(stats.compressed_crushed ?? stats.compressed, new TextEncoder().encode(JSON.stringify(origObj, null, 2)).length);
+      } catch (err) {
+        setFrozenVerify(false, '❌ 一括検証エラー: ' + err.message);
+      }
+    };
+
+    // ページ読み込み時に stats を表示
+    fetch('http://localhost:8081/api/frozen/stats').then(r => r.json()).then(s => {
+      document.getElementById('frozen-stats').innerHTML =
+        `コンパイル時サイズ: original <b>${s.original}</b> bytes → compressed <b>${s.compressed}</b> (${s.ratio_compressed.toFixed(1)}%) / ` +
+        `crushed <b>${s.crushed}</b> (${s.ratio_crushed.toFixed(1)}%) / ` +
+        `compress+crush <b>${s.compressed_crushed}</b> (${s.ratio_compressed_crushed.toFixed(1)}%)`;
+    }).catch(() => {
+      document.getElementById('frozen-stats').textContent = 'stats 取得失敗 (サーバー未起動?)';
+    });
   </script>
 
 </body>

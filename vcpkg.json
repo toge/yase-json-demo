@@ -4,6 +4,7 @@
     "glaze",
     "catch2",
     "yase-json",
-    "quill"
+    "quill",
+    "frozenchars"
   ]
 }

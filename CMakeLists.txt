@@ -80,6 +80,7 @@ find_package(Crow CONFIG REQUIRED)
 find_package(glaze CONFIG REQUIRED)
 find_package(yase-json CONFIG REQUIRED)
 find_package(quill CONFIG REQUIRED)
+find_package(frozenchars CONFIG REQUIRED)
 
 add_executable(server server.cpp)
 target_link_libraries(server PRIVATE
@@ -87,6 +88,13 @@ target_link_libraries(server PRIVATE
     glaze::glaze
     yase-json::yase-json
     quill::quill
+    frozenchars::frozenchars
 )
 target_compile_features(server PRIVATE ${STD_CPP})
+# frozenchars の crush は constexpr 演算数が多いため上限を緩和 (ponytail: 必要最小限)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(server PRIVATE -fconstexpr-ops-limit=1000000000)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(server PRIVATE -fconstexpr-steps=100000000)
+endif()
 

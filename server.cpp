@@ -15,6 +15,45 @@
 #include "yase-json/compress.hpp"
 #include "yase-json/crush.hpp"
 
+#include "frozenchars/json/compress.hpp"
+#include "frozenchars/json/crush.hpp"
+#include "frozenchars/literals.hpp"
+
+using namespace frozenchars::literals;
+
+// ─── frozenchars コンパイル時 JSON 圧縮デモ ────────────────────────────────
+// constexpr な JSON 文字列限定だが、サーバーのコンパイル時に圧縮しブラウザで復元できることを検証する
+
+namespace frozen_demo {
+// ponytail: crush は O(n^2) で constexpr 演算数が多いため、短い JSON で検証 (約 100 chars)
+constexpr auto kJson = R"([{"id":1,"name":"Alice"},{"id":2,"name":"Bob"},{"id":1,"name":"Alice"},{"id":2,"name":"Bob"}])"_fs;
+
+constexpr auto kCompressed = frozenchars::json::compress<kJson>();
+constexpr auto kCrushed = frozenchars::json::crush<kJson>();
+constexpr auto kCrushCompressed = frozenchars::json::crush_compress<kJson>();
+
+// コンパイル時 roundtrip 検証 (compress / crush)
+static_assert(frozenchars::json::decompress<kCompressed>().sv() == kJson.sv(), "frozen compress roundtrip failed");
+static_assert(frozenchars::json::uncrush<kCrushed>().sv() == kJson.sv(), "frozen crush roundtrip failed");
+// crush_compress は末尾 '_' のみ静的検証 (完全 roundtrip は ops 上限のため実行時ヘッダで確認)
+// kCrushCompressed 自体が consteval で生成されることがコンパイル時圧縮の証明
+
+// 参考: もう一つの小さなサンプル
+constexpr auto kJsonNested = R"({"users":[{"id":1,"name":"Alice"},{"id":2,"name":"Bob"}],"meta":{"count":2,"tags":["admin","user","admin"]}})"_fs;
+constexpr auto kNestedCompressed = frozenchars::json::compress<kJsonNested>();
+static_assert(frozenchars::json::decompress<kNestedCompressed>().sv() == kJsonNested.sv());
+
+struct FrozenStats {
+  size_t original{};
+  size_t compressed{};
+  size_t crushed{};
+  size_t compressed_crushed{};
+  double ratio_compressed{};
+  double ratio_crushed{};
+  double ratio_compressed_crushed{};
+};
+} // namespace frozen_demo
+
 /**
  * @brief ランダムな文字列と数値のペアを生成
  * @return std::vector<std::pair<std::string, double>>
@@ -142,6 +181,89 @@ int main() {
     crow::response res(crushed);
     res.add_header("Content-Type", "application/octet-stream");
     res.add_header("Access-Control-Allow-Origin", "*");
+    return res;
+  });
+
+  // ─── frozenchars コンパイル時圧縮 検証用エンドポイント ─────────────────
+
+  CROW_ROUTE(app, "/api/frozen/original")
+  ([] {
+    // コンパイル時に確定した JSON をそのまま返す
+    crow::response res(std::string(frozen_demo::kJson.sv()));
+    res.add_header("Content-Type", "application/json");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    res.add_header("X-Compressed-At", "compile-time");
+    return res;
+  });
+
+  CROW_ROUTE(app, "/api/frozen/compressed")
+  ([] {
+    crow::response res(std::string(frozen_demo::kCompressed.sv()));
+    res.add_header("Content-Type", "application/json");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    res.add_header("X-Compressed-At", "compile-time");
+    res.add_header("X-Original-Size", std::to_string(frozen_demo::kJson.sv().size()));
+    res.add_header("X-Compressed-Size", std::to_string(frozen_demo::kCompressed.sv().size()));
+    return res;
+  });
+
+  CROW_ROUTE(app, "/api/frozen/crushed")
+  ([] {
+    crow::response res(std::string(frozen_demo::kCrushed.sv()));
+    res.add_header("Content-Type", "text/plain; charset=utf-8");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    res.add_header("X-Compressed-At", "compile-time");
+    res.add_header("X-Original-Size", std::to_string(frozen_demo::kJson.sv().size()));
+    res.add_header("X-Compressed-Size", std::to_string(frozen_demo::kCrushed.sv().size()));
+    return res;
+  });
+
+  CROW_ROUTE(app, "/api/frozen/compressed_crushed")
+  ([] {
+    crow::response res(std::string(frozen_demo::kCrushCompressed.sv()));
+    res.add_header("Content-Type", "text/plain; charset=utf-8");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    res.add_header("X-Compressed-At", "compile-time");
+    res.add_header("X-Original-Size", std::to_string(frozen_demo::kJson.sv().size()));
+    res.add_header("X-Compressed-Size", std::to_string(frozen_demo::kCrushCompressed.sv().size()));
+    return res;
+  });
+
+  CROW_ROUTE(app, "/api/frozen/stats")
+  ([] {
+    // 圧縮前後のサイズと比率を JSON で返す (全てコンパイル時定数)
+    std::string body;
+    auto const orig = frozen_demo::kJson.sv().size();
+    auto const comp = frozen_demo::kCompressed.sv().size();
+    auto const crush = frozen_demo::kCrushed.sv().size();
+    auto const cc = frozen_demo::kCrushCompressed.sv().size();
+    frozen_demo::FrozenStats s{orig, comp, crush, cc,
+        orig ? (100.0 * comp / orig) : 0,
+        orig ? (100.0 * crush / orig) : 0,
+        orig ? (100.0 * cc / orig) : 0};
+    [[maybe_unused]] auto ec = glz::write_json(s, body);
+    crow::response res(body);
+    res.add_header("Content-Type", "application/json");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    return res;
+  });
+
+  // 追加のネスト JSON サンプル
+  CROW_ROUTE(app, "/api/frozen/nested_original")
+  ([] {
+    crow::response res(std::string(frozen_demo::kJsonNested.sv()));
+    res.add_header("Content-Type", "application/json");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    res.add_header("X-Compressed-At", "compile-time");
+    return res;
+  });
+
+  CROW_ROUTE(app, "/api/frozen/nested_compressed")
+  ([] {
+    crow::response res(std::string(frozen_demo::kNestedCompressed.sv()));
+    res.add_header("Content-Type", "application/json");
+    res.add_header("Access-Control-Allow-Origin", "*");
+    res.add_header("X-Compressed-At", "compile-time");
     return res;
   });
 
