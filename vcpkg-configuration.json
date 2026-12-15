@@ -1,13 +1,13 @@
 {
   "default-registry": {
     "kind": "git",
-    "baseline": "114d9fe62faf35856b45cf55cb93b57028a45d63",
+    "baseline": "40e3fc79b577f7f60955249d249d85b54057d4a4",
     "repository": "https://github.com/microsoft/vcpkg"
   },
   "registries": [
     {
       "kind": "git",
-      "baseline": "2037cedfae515c5be40d7ac4afde641b016c441c",
+      "baseline": "d4c643d6f9ee61ce5f2df5fee549973c89db8adc",
       "repository": "https://github.com/toge/my-vcpkg-ports",
       "packages": [
         "yase-json",
