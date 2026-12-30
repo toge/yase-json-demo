@@ -7,7 +7,7 @@
   "registries": [
     {
       "kind": "git",
-      "baseline": "d4c643d6f9ee61ce5f2df5fee549973c89db8adc",
+      "baseline": "547a5617a23e237db2693f3d6a9eec0d1af3eeb2",
       "repository": "https://github.com/toge/my-vcpkg-ports",
       "packages": [
         "yase-json",

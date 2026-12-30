@@ -128,13 +128,14 @@ int main() {
     [[maybe_unused]] auto _ = glz::write_json(raw_data, json_str);
 
     // yase-jsonで圧縮
-    // yase::encode は internal な辞書を作成してシリアライズする想定
-    auto comp = yase_json::Compressor{};
-    auto compressed = comp.compress(json_str);
+    auto compressed = yase_json::try_compress(json_str);
+    if (!compressed) {
+      return crow::response(500, "Compression failed: " + compressed.error().message);
+    }
 
-    // LOG_INFO(logger, "Data sent. Raw size: {}, Compressed size: {}", json_str.size(), compressed.size());
+    // LOG_INFO(logger, "Data sent. Raw size: {}, Compressed size: {}", json_str.size(), compressed->size());
 
-    crow::response res(compressed);
+    crow::response res(*compressed);
     res.add_header("Content-Type", "application/octet-stream");
     res.add_header("Access-Control-Allow-Origin", "*");
     return res;
@@ -151,9 +152,12 @@ int main() {
     std::string json_str;
     [[maybe_unused]] auto _ = glz::write_json(raw_data, json_str);
     // LOG_INFO(logger, "Data sent. Raw size: {}, Compressed size: {}", json_str.size(), compressed.size());
-    auto crushed = yase_json::crush(json_str);
+    auto crushed = yase_json::try_crush(json_str);
+    if (!crushed) {
+      return crow::response(500, "Crush failed: " + crushed.error().message);
+    }
 
-    crow::response res(crushed);
+    crow::response res(*crushed);
     res.add_header("Content-Type", "application/octet-stream");
     res.add_header("Access-Control-Allow-Origin", "*");
     return res;
@@ -171,14 +175,18 @@ int main() {
     [[maybe_unused]] auto _ = glz::write_json(raw_data, json_str);
 
     // yase-jsonで圧縮
-    // yase::encode は internal な辞書を作成してシリアライズする想定
-    auto comp = yase_json::Compressor{};
-    auto compressed = comp.compress(json_str);
+    auto compressed = yase_json::try_compress(json_str);
+    if (!compressed) {
+      return crow::response(500, "Compression failed: " + compressed.error().message);
+    }
 
-    // LOG_INFO(logger, "Data sent. Raw size: {}, Compressed size: {}", json_str.size(), compressed.size());
-    auto crushed = yase_json::crush(compressed);
+    // LOG_INFO(logger, "Data sent. Raw size: {}, Compressed size: {}", json_str.size(), compressed->size());
+    auto crushed = yase_json::try_crush(*compressed);
+    if (!crushed) {
+      return crow::response(500, "Crush failed: " + crushed.error().message);
+    }
 
-    crow::response res(crushed);
+    crow::response res(*crushed);
     res.add_header("Content-Type", "application/octet-stream");
     res.add_header("Access-Control-Allow-Origin", "*");
     return res;
